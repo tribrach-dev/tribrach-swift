@@ -1,6 +1,6 @@
 {
   "format": "tribrach.conformance.wire.v1",
-  "about": "How each wire primitive reads and writes JSON (Tribrach.Wire). Each case has a JSON Schema as core exports it, an input as JSON text, and either output, the JSON the codec writes after reading the input, or error: true when reading fails. Instruments parse the input with their own JSON parser, read it as the schema says, write it back and compare with output by the JSON equality of replay.json. Reading fails on text that isn't one JSON value (trailing data, a trailing comma, NaN) and on an object with a duplicated key. Whole numbers may be written 2.0 or 1e2 and are written back plainly; instants are written back in UTC, and an instant whose day doesn't exist in its month (30 February, 29 February outside leap years) fails. Whole numbers, as JSON numbers or decimal strings, are signed 64-bit: anything outside fails.",
+  "about": "How each wire primitive reads and writes JSON (Tribrach.Wire). Each case has a JSON Schema as core exports it, an input as JSON text, and either output, the JSON the codec writes after reading the input, or error: true when reading fails. Instruments parse the input with their own JSON parser, read it as the schema says, write it back and compare with output by the JSON equality of replay.json. Reading fails on text that isn't one JSON value (trailing data, a trailing comma, NaN) and on an object with a duplicated key. Whole numbers may be written 2.0 or 1e2 and are written back plainly; instants are written back in UTC, and an instant whose day doesn't exist in its month (30 February, 29 February outside leap years) fails, as does one whose offset moves it outside years 0000 to 9999 in UTC. Whole numbers, as JSON numbers or decimal strings, are signed 64-bit: anything outside fails.",
   "cases": [
     { "id": "bool.true", "schema": { "type": "boolean" }, "input": "true", "output": true },
     { "id": "bool.false", "schema": { "type": "boolean" }, "input": "false", "output": false },
@@ -562,6 +562,56 @@
       },
       "input": "\"1969-12-31T23:59:59Z\"",
       "output": "1969-12-31T23:59:59Z"
+    },
+    {
+      "id": "instant.year-zero",
+      "schema": {
+        "format": "date-time",
+        "type": "string",
+        "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$"
+      },
+      "input": "\"0000-01-01T00:00:00Z\"",
+      "output": "0000-01-01T00:00:00Z"
+    },
+    {
+      "id": "instant.year-zero-east-inside",
+      "schema": {
+        "format": "date-time",
+        "type": "string",
+        "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$"
+      },
+      "input": "\"0000-01-01T01:00:00+01:00\"",
+      "output": "0000-01-01T00:00:00Z"
+    },
+    {
+      "id": "instant.year-zero-east-before",
+      "schema": {
+        "format": "date-time",
+        "type": "string",
+        "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$"
+      },
+      "input": "\"0000-01-01T00:00:00+01:00\"",
+      "error": true
+    },
+    {
+      "id": "instant.year-9999-west-inside",
+      "schema": {
+        "format": "date-time",
+        "type": "string",
+        "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$"
+      },
+      "input": "\"9999-12-31T22:59:59-01:00\"",
+      "output": "9999-12-31T23:59:59Z"
+    },
+    {
+      "id": "instant.year-9999-west-after",
+      "schema": {
+        "format": "date-time",
+        "type": "string",
+        "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$"
+      },
+      "input": "\"9999-12-31T23:30:00-01:00\"",
+      "error": true
     },
     {
       "id": "instant.fraction",
