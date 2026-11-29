@@ -22,6 +22,11 @@ swift run park --zone A1 --plate ABC123 --minutes 60 --server http://localhost:8
   schema accepts.
 - **Round trips**: every message in `core/exchanges` decodes and writes back
   as the same JSON.
+- **Versions**: every case in `core/versions` (`tribrach.versions.v1`, from
+  core's `Meters.requestVersion` and `Meters.responseVersion`). The v2
+  decoder reads each v1 message as its v2 form, the v1 decoder reads each v2
+  message as its v1 form, and the v1 decoder refuses a v2 message with no v1
+  form, such as an EV charging request or a `queued` answer.
 - **The client against the model**: for each v1 exchange core recorded, the
   client sends exactly the recorded request and reads the recorded answer.
   Requests the schema rejects never leave the client.

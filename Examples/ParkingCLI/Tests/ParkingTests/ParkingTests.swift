@@ -62,6 +62,46 @@ final class ParkingTests: XCTestCase {
         XCTAssertGreaterThan(total, 1000, "is core/ vendored?")
     }
 
+    /// The v1 and v2 decoders against core's Version objects
+    /// (Meters.requestVersion and Meters.responseVersion). On each case the
+    /// v2 decoder reads the v1 message and writes the v2 one, and the v1
+    /// decoder reads the v2 message and writes the v1 one; a v2 message with
+    /// no v1 form must be refused by the v1 decoder.
+    func testVersions() throws {
+        var total = 0
+        for file in ["meters.start.request", "meters.start.response"] {
+            let f = try loadCore("versions/\(file).json")
+            XCTAssertEqual(f["format"], .string("tribrach.versions.v1"))
+            let contract = f["contract"]?.string ?? "", message = f["message"]?.string ?? ""
+            let from = f["from"].map(\.text) ?? "", to = f["to"].map(\.text) ?? ""
+            let lean = f["lean"]?.string ?? ""
+            let oldName = "\(contract).v\(from).\(message)", newName = "\(contract).v\(to).\(message)"
+            let oldC = try XCTUnwrap(codecs[oldName], oldName), newC = try XCTUnwrap(codecs[newName], newName)
+            for (i, k) in (f["cases"]?.items ?? []).enumerated() {
+                total += 1
+                let new = try XCTUnwrap(k["new"], "\(file) case \(i)")
+                let old = try XCTUnwrap(k["old"], "\(file) case \(i)")
+                func reads(_ c: Codec, _ input: WireValue, as want: WireValue, _ name: String) {
+                    do {
+                        let got = try WireValue.parse(try c.reencode(input.data))
+                        XCTAssertEqual(got, want, "\(file) case \(i): \(name) reads \(input.text) as \(got.text), \(lean) says \(want.text)")
+                    } catch {
+                        XCTFail("\(file) case \(i): \(name) refuses \(input.text): \(error)")
+                    }
+                }
+                reads(newC, new, as: new, newName)
+                if old == .null {
+                    XCTAssertThrowsError(try oldC.decode(new.data),
+                                         "\(file) case \(i): \(oldName) accepts \(new.text), which v\(from) can't hold (\(lean))")
+                    continue
+                }
+                reads(newC, old, as: new, newName)
+                reads(oldC, new, as: old, oldName)
+            }
+        }
+        XCTAssertGreaterThan(total, 50, "is core/ vendored?")
+    }
+
     /// Every message in the exchanges decodes and writes back as the same JSON.
     func testRoundTrips() throws {
         for (file, prefix) in [("payments.authorize", "payments.authorize"), ("meters.start.v1", "meters.start.v1"), ("meters.start.v2", "meters.start.v2")] {
