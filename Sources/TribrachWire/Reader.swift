@@ -128,7 +128,8 @@ public struct WireReader: Sendable {
     }
 
     /// An RFC 3339 instant to the second, at any offset. As in core, the day
-    /// must exist: 2026-02-30 and 2026-02-29 are errors.
+    /// must exist (2026-02-30 and 2026-02-29 are errors), and the time in UTC
+    /// must stay within years 0000 to 9999.
     public func instant(_ v: WireValue, _ path: String) throws -> Date {
         guard case let .string(s) = v, WirePattern.instant.check(s) else {
             throw fail(path, "want an RFC 3339 instant to the second")

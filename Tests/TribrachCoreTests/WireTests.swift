@@ -45,7 +45,7 @@ final class WireTests: XCTestCase {
             let calendar = k["calendar"] == .bool(true)
             XCTAssertEqual(p.calendar, calendar, "\(name): calendar differs from core's")
             func matches(_ s: String) -> Bool {
-                re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil && (!calendar || WirePattern.realDate(s))
+                re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil && (!calendar || (WirePattern.realDate(s) && WirePattern.utcYearInRange(s)))
             }
             for s in strings(k["accept"]) {
                 XCTAssertTrue(p.check(s), "\(name): the tree rejects \(s.debugDescription), core accepts it")

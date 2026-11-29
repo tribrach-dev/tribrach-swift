@@ -8,12 +8,39 @@ public struct WirePattern: Sendable {
     public let name: String
     public let regex: String
     public let tree: WireTree
-    /// The YYYY-MM-DD the string starts with must be a day that exists,
-    /// which no tree or regex says (core's Pat.calendar).
+    /// The YYYY-MM-DD the string starts with must be a day that exists, and
+    /// an instant's time in UTC must stay within years 0000 to 9999, which
+    /// no tree or regex says (core's Pat.calendar).
     public let calendar: Bool
 
     /// Whether `s` matches the pattern.
-    public func check(_ s: String) -> Bool { tree.matches(s) && (!calendar || WirePattern.realDate(s)) }
+    public func check(_ s: String) -> Bool {
+        tree.matches(s) && (!calendar || (WirePattern.realDate(s) && WirePattern.utcYearInRange(s)))
+    }
+
+    /// Whether an instant (…THH:MM:SS then Z or an offset) still has a
+    /// four-digit year in UTC. Only 0000-01-01 with a positive offset and
+    /// 9999-12-31 with a negative one can fail.
+    public static func utcYearInRange(_ s: String) -> Bool {
+        let u = Array(s.utf8)
+        guard u.count >= 25 else { return true }  // Z, or not an instant's shape: the tree decides
+        func num(_ a: Int, _ b: Int) -> Int {
+            var n = 0
+            for c in u[a..<b] {
+                guard c >= 48, c <= 57 else { return -1 }
+                n = n * 10 + Int(c - 48)
+            }
+            return n
+        }
+        let secs = num(11, 13) * 3600 + num(14, 16) * 60 + num(17, 19)
+        let off = num(20, 22) * 3600 + num(23, 25) * 60
+        let y = num(0, 4), m = num(5, 7), d = num(8, 10)
+        switch u[19] {
+        case UInt8(ascii: "+"): return !(y == 0 && m == 1 && d == 1) || off <= secs
+        case UInt8(ascii: "-"): return !(y == 9999 && m == 12 && d == 31) || secs + off < 86400
+        default: return true
+        }
+    }
 
     /// Whether the YYYY-MM-DD at the start of `s` is a day that exists in the
     /// proleptic Gregorian calendar.
