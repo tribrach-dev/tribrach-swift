@@ -127,6 +127,17 @@ A failure names the first differing step, the operation, and the model's
 and the code's states. `Examples/Counter` also shows a check that the vectors
 catch an off-by-one.
 
+**The model as a live oracle.** `Examples/Counter` also replays every
+input (`counter.all.vectors.json`, core's exhaustive set: one case per
+valid state and operation, proved in core to cover every state that keeps
+the rule) and fresh inputs on every CI run: the `oracle-vectors` job builds
+core's executable model at `Examples/Counter/CORE_REV`, generates 500 cases
+from the run id (`lake exe oracle --seed N`, printed in the log) and hands
+them to the macOS job, where `testLiveOracle` replays them
+(`TRIBRACH_ORACLE_VECTORS`). It also checks the committed exhaustive
+vectors are still core's (TRS0901). Proved on the model, checked on the
+code.
+
 ## Conformance
 
 `Tests/TribrachCoreTests/core` is a copy of `tribrach/tests/conformance` at

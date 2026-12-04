@@ -9,10 +9,46 @@ permissions:
   contents: read
 
 jobs:
+  oracle-vectors:
+    # Core's executable counter model generates fresh vectors from this
+    # run's id (printed below), for the Swift job to replay.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the counter's core commit
+        id: core
+        run: echo "rev=$(cat Examples/Counter/CORE_REV)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: tribrach-dev/tribrach
+          ref: ${{ steps.core.outputs.rev }}
+          path: core
+      - name: Install elan
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Generate vectors (seed = run id) and check the committed exhaustive ones
+        run: |
+          echo "seed ${{ github.run_id }}"
+          cd core/examples/export-formats
+          lake build oracle
+          lake exe oracle --seed ${{ github.run_id }} --count 500 --out "$RUNNER_TEMP/oracle.vectors.json"
+          lake exe oracle --exhaustive --out "$RUNNER_TEMP/all.json"
+          python3 -c 'import json,sys; a,b=(json.load(open(p)) for p in sys.argv[1:]); sys.exit(0 if a==b else "TRS0901 Examples/Counter/Tests/CounterTests/counter.all.vectors.json differs from core; fix: lake exe oracle --exhaustive in core examples/export-formats")' "$RUNNER_TEMP/all.json" "$GITHUB_WORKSPACE/Examples/Counter/Tests/CounterTests/counter.all.vectors.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oracle-vectors
+          path: ${{ runner.temp }}/oracle.vectors.json
+
   swift:
+    needs: oracle-vectors
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: oracle-vectors
+          path: ${{ runner.temp }}/oracle
       - name: Embedded patterns match core's
         run: |
           Scripts/embed-patterns.sh
@@ -23,6 +59,8 @@ jobs:
           swift test
       - name: Example (build plugin, replay, check, stamp)
         working-directory: Examples/Counter
+        env:
+          TRIBRACH_ORACLE_VECTORS: ${{ runner.temp }}/oracle/oracle.vectors.json
         run: |
           swift build
           swift test
