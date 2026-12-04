@@ -1,0 +1,102 @@
+{
+  "model": "counter.v1",
+  "format": "tribrach.vectors.v1",
+  "cases": [
+    {
+      "states": [
+        1
+      ],
+      "start": 0,
+      "ops": [
+        {
+          "op": "incr"
+        }
+      ],
+      "id": "all-0-0"
+    },
+    {
+      "states": [
+        0
+      ],
+      "start": 0,
+      "ops": [
+        {
+          "op": "reset"
+        }
+      ],
+      "id": "all-0-1"
+    },
+    {
+      "states": [
+        2
+      ],
+      "start": 1,
+      "ops": [
+        {
+          "op": "incr"
+        }
+      ],
+      "id": "all-1-0"
+    },
+    {
+      "states": [
+        0
+      ],
+      "start": 1,
+      "ops": [
+        {
+          "op": "reset"
+        }
+      ],
+      "id": "all-1-1"
+    },
+    {
+      "states": [
+        3
+      ],
+      "start": 2,
+      "ops": [
+        {
+          "op": "incr"
+        }
+      ],
+      "id": "all-2-0"
+    },
+    {
+      "states": [
+        0
+      ],
+      "start": 2,
+      "ops": [
+        {
+          "op": "reset"
+        }
+      ],
+      "id": "all-2-1"
+    },
+    {
+      "states": [
+        3
+      ],
+      "start": 3,
+      "ops": [
+        {
+          "op": "incr"
+        }
+      ],
+      "id": "all-3-0"
+    },
+    {
+      "states": [
+        0
+      ],
+      "start": 3,
+      "ops": [
+        {
+          "op": "reset"
+        }
+      ],
+      "id": "all-3-1"
+    }
+  ]
+}

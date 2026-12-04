@@ -17,7 +17,7 @@ let package = Package(
         .testTarget(
             name: "CounterTests",
             dependencies: ["Counter", .product(name: "TribrachReplay", package: "tribrach-swift")],
-            resources: [.copy("counter.vectors.json")]
+            resources: [.copy("counter.vectors.json"), .copy("counter.all.vectors.json")]
         ),
     ]
 )
