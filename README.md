@@ -22,6 +22,10 @@ public enum Counter {
 - `//tribrach:pure` marks a helper that linked code may call.
 - `//tribrach:stamp` records the Lean stamp the function was last checked
   against. The stamp command writes it; don't edit it by hand.
+- `//tribrach:guard <LeanName>` marks a function that returns data the rule
+  governs, and `//tribrach:exempt <LeanName>` a caller that skips it on
+  purpose (say why in its doc comment). See "One rule, every path".
+- `//tribrach:step` is read as core defines it (kernel shells).
 
 The directives go in plain `//` comments directly above the `func`. `///`
 documentation comments stay prose. Symbols are written
@@ -75,6 +79,36 @@ Purity is checked from the syntax alone, so it matches names. The lists
 cover the usual Foundation entry points. `--allow` silences a code or a
 name, and each message gives the reason in the model's terms.
 
+
+## One rule, every path: `tribrach-swift calls`
+
+```sh
+tribrach-swift calls [--out FILE.json] [--check] PATHS...
+```
+
+A rule is often applied by one shared check, and the bug is a second path
+that reads the data without it. `calls` writes core's `tribrach.calls.v1`
+call graph for the Swift files under PATHS (one module): each function and
+initializer, its `//tribrach:` comments, and the module's functions it calls.
+With `--check` it applies core's rule: every function that calls a `guard`
+directly must reach a function linked to the same Lean name through its
+calls, unless it is linked itself, a guard itself (a wrapper) or exempt.
+
+Ids are `path#Type.name(labels:)`. Calls are followed statically: a bare
+name to the same type's method or a free function, `self.`/`Self.`/`Type.`
+and `Type(...)`, and a method on any other value when only one function in
+the module has that name and labels. Calls through closures and function
+values, and methods several types could answer, are listed as unresolved
+(TRS0504). Calls into other modules are left out. See
+`Examples/CatalogTrust`.
+
+| Code | Meaning |
+| --- | --- |
+| TRS0501 | A function reads guarded data without reaching the rule's linked function |
+| TRS0502 | A guard names a Lean definition no function links |
+| TRS0503 | An exemption excuses nothing (a warning) |
+| TRS0504 | Calls the extractor couldn't follow (a note) |
+| TRS0505 | A `guard`/`link`/`exempt` comment can't be read, or two functions share an id |
 
 ## Generate DTOs: `tribrach-swift gen`
 
@@ -141,7 +175,9 @@ code.
 ## Conformance
 
 `Tests/TribrachCoreTests/core` is a copy of `tribrach/tests/conformance` at
-the commit in `CORE_REV`. CI checks the copy. `TribrachWire` embeds core's pattern trees
+the commit in `CORE_REV`. CI checks the copy. `ConformanceTests` runs
+`annotations.json`, `drift.json`, `replay.json`, `guards.json` and
+`calls.json`. `TribrachWire` embeds core's pattern trees
 (`Sources/TribrachWire/PatternsData.swift`, written by
 `Scripts/embed-patterns.sh` from that copy) and matches them with one
 generic matcher. `WireTests` runs `patterns.json` and `wire.json`: each wire

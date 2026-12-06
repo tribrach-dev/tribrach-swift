@@ -8,12 +8,16 @@ usage:
   tribrach-swift check [--manifest PATH] [--allow CODES,NAMES] [--no-missing] [--touch FILE] PATHS...
   tribrach-swift stamp [--manifest PATH] [-n] PATHS...
   tribrach-swift gen -o FILE.swift [-n] Name=schema.json...
+  tribrach-swift calls [--out FILE.json] [--check] PATHS...
 
 check  reports links, purity and drift; exit 1 on any error.
 stamp  records the manifest's stamps under each //tribrach:link; with -n it
        lists stale stamps and exits 1 if there are any.
 gen    writes Swift DTOs from JSON Schemas core exported; with -n it writes
        nothing and exits 1 if FILE is out of date.
+calls  writes core's tribrach.calls.v1 call graph; with --check it applies the
+       every-path rule (//tribrach:guard, link, exempt) and exits 1 if a path
+       that reads guarded data skips the rule.
 """
 
 func fail(_ message: String) -> Never {
@@ -23,6 +27,7 @@ func fail(_ message: String) -> Never {
 
 var args = Array(CommandLine.arguments.dropFirst())
 if args.first == "gen" { genMain(Array(args.dropFirst())) }
+if args.first == "calls" { callsMain(Array(args.dropFirst())) }
 guard let command = args.first, ["check", "stamp"].contains(command) else { fail(usage) }
 args.removeFirst()
 

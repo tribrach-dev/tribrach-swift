@@ -21,6 +21,9 @@ final class ConformanceTests: XCTestCase {
             case let .link(lean)?: got = .object(["directive": .string("link"), "lean": .string(lean)])
             case let .stamp(s)?: got = .object(["directive": .string("stamp"), "stamp": .string(s)])
             case .pure?: got = .object(["directive": .string("pure")])
+            case let .step(step)?: got = .object(["directive": .string("step"), "step": .string(step)])
+            case let .`guard`(lean)?: got = .object(["directive": .string("guard"), "lean": .string(lean)])
+            case let .exempt(lean)?: got = .object(["directive": .string("exempt"), "lean": .string(lean)])
             case let .problem(p)?: got = .object(["error": .string(p.rawValue)])
             }
             XCTAssertEqual(got, c.object?["expect"], line)
@@ -69,6 +72,27 @@ final class ConformanceTests: XCTestCase {
             results += Replay.check(one) { Fixed(host[c.id]?.array ?? []) }.map(\.json)
         }
         XCTAssertEqual(JSONValue.array(results), file["expect"])
+    }
+
+    func testGuards() throws {
+        for c in try load("guards.json")["cases"]?.array ?? [] {
+            let o = try XCTUnwrap(c.object)
+            let functions = (o["functions"]?.array ?? []).map { f in
+                let fo = f.object ?? [:]
+                let list = { (k: String) in (fo[k]?.array ?? []).compactMap(\.string) }
+                return Guards.Function(name: fo["name"]?.string ?? "", calls: list("calls"), links: list("links"),
+                                       guards: list("guards"), exempt: list("exempt"))
+            }
+            XCTAssertEqual(JSONValue.array(Guards.check(functions).map(\.json)), o["expect"], o["id"]?.string ?? "")
+        }
+    }
+
+    func testCalls() throws {
+        for c in try load("calls.json")["cases"]?.array ?? [] {
+            let o = try XCTUnwrap(c.object)
+            let doc = try XCTUnwrap(o["calls"])
+            XCTAssertEqual(JSONValue.array(Guards.check(calls: doc).map(\.json)), o["expect"], o["id"]?.string ?? "")
+        }
     }
 
     func testVectorsRejectStateCountMismatch() {
