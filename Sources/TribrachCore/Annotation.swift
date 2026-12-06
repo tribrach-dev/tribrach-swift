@@ -6,12 +6,22 @@
 ///     //tribrach:link <LeanName>
 ///     //tribrach:pure
 ///     //tribrach:stamp <16 lowercase hex digits>
+///     //tribrach:step lock|read|write|unlock
+///     //tribrach:guard <LeanName>
+///     //tribrach:exempt <LeanName>
 ///
 /// A directive has no space after the `//`; with a space it is prose.
 public enum Directive: Equatable, Sendable {
     case link(lean: String)
     case pure
     case stamp(String)
+    /// One step of a kernel's shell (core Tribrach.Kernel).
+    case step(String)
+    /// The function returns data the named rule governs: every caller must
+    /// reach a function linked to it (core tests/conformance/guards.json).
+    case `guard`(lean: String)
+    /// A caller that skips the named rule on purpose.
+    case exempt(lean: String)
     case problem(Problem)
 
     /// Why a directive couldn't be read; the values are the conformance names.
@@ -19,8 +29,12 @@ public enum Directive: Equatable, Sendable {
         case missingArgument = "missing-argument"
         case extraArgument = "extra-argument"
         case badStamp = "bad-stamp"
+        case badStep = "bad-step"
         case unknownDirective = "unknown-directive"
     }
+
+    /// The steps of a kernel's shell a host function may perform.
+    public static let steps: Set<String> = ["lock", "read", "write", "unlock"]
 
     /// Whether a string is a well-formed stamp: 16 lowercase hex digits.
     public static func isStamp(_ s: String) -> Bool {
@@ -60,13 +74,16 @@ public enum Directive: Equatable, Sendable {
         let words = splitArguments(rest)
         let name = words[0]
         let args = Array(words.dropFirst())
-        let arity: [String: Int] = ["link": 1, "pure": 0, "stamp": 1]
+        let arity: [String: Int] = ["link": 1, "pure": 0, "stamp": 1, "step": 1, "guard": 1, "exempt": 1]
         guard let n = arity[name] else { return .problem(.unknownDirective) }
         if args.count < n { return .problem(.missingArgument) }
         if args.count > n { return .problem(.extraArgument) }
         switch name {
         case "link": return .link(lean: args[0])
         case "stamp": return isStamp(args[0]) ? .stamp(args[0]) : .problem(.badStamp)
+        case "step": return steps.contains(args[0]) ? .step(args[0]) : .problem(.badStep)
+        case "guard": return .`guard`(lean: args[0])
+        case "exempt": return .exempt(lean: args[0])
         default: return .pure
         }
     }

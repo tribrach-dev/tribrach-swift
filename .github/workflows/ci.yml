@@ -57,6 +57,18 @@ jobs:
         run: |
           swift build
           swift test
+      - name: Every path applies the rule (Examples/CatalogTrust), and one that forgets fails
+        run: |
+          swift run tribrach-swift calls --check Examples/CatalogTrust
+          cp -r Examples/CatalogTrust "$RUNNER_TEMP/forgets"
+          sed -i '' 's/entries().filter { trusted($0) }/entries()/' "$RUNNER_TEMP/forgets/Catalog.swift"
+          set +e
+          swift run tribrach-swift calls --check "$RUNNER_TEMP/forgets" > "$RUNNER_TEMP/forgets.txt"
+          code=$?
+          set -e
+          cat "$RUNNER_TEMP/forgets.txt"
+          test "$code" = 1 && grep -q TRS0501 "$RUNNER_TEMP/forgets.txt" \
+            || { echo "expected exit 1 with TRS0501, got $code"; exit 1; }
       - name: Example (build plugin, replay, check, stamp)
         working-directory: Examples/Counter
         env:

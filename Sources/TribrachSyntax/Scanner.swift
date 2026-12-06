@@ -123,7 +123,9 @@ public enum Scanner {
                     linked.stampRange = d.range
                 case .pure:
                     linked.pure = true
-                case .problem:
+                case .step, .`guard`, .exempt, .problem:
+                    // Read by `tribrach-swift calls` (every path) and the
+                    // kernel shell check; nothing to do for links.
                     break
                 }
             }
@@ -152,7 +154,7 @@ public enum Scanner {
             for d in pieces {
                 if case let .problem(p) = d.directive {
                     diag(AbsolutePosition(utf8Offset: d.range.lowerBound), .error, "TRS0101",
-                         "can't read \"\(d.text)\": \(p.rawValue); the forms are //tribrach:link <LeanName>, //tribrach:pure and //tribrach:stamp <16 hex digits>")
+                         "can't read \"\(d.text)\": \(p.rawValue); the forms are //tribrach:link <LeanName>, //tribrach:pure, //tribrach:stamp <16 hex digits>, //tribrach:step lock|read|write|unlock, //tribrach:guard <LeanName> and //tribrach:exempt <LeanName>")
                 } else if !attributed.contains(d.range.lowerBound) {
                     diag(AbsolutePosition(utf8Offset: d.range.lowerBound), .error, "TRS0102",
                          "\"\(d.text)\" isn't attached to a function: put it in the comments directly above the func")

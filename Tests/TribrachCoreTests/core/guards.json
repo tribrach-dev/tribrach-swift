@@ -1,0 +1,406 @@
+{
+  "format": "tribrach.conformance.guards.v1",
+  "about": "One rule, every path. A host function marked //tribrach:guard X is a source of data rule X governs. Every function that calls a source directly must also reach a function linked to X (//tribrach:link X), by a direct call or through other host functions it calls (a linked decision is often pure, and doors call a wrapper that reads state and calls it), unless the caller is itself linked to X, is itself a guarded source for X (a wrapper, whose own callers are then checked), or is marked //tribrach:exempt X. A call is a static call in a function's body; order and data flow are not checked, and calls through interfaces or function values are not followed. Findings are sorted by code, then caller, source and lean. Codes: unguarded (caller, source, lean); no-predicate (lean: a guard names a definition no host function links); exempt-unused (caller, lean: an exemption on a function that calls no source guarded by that definition).",
+  "cases": [
+    {
+      "id": "every-door-checks",
+      "functions": [
+        {
+          "name": "listServers",
+          "guards": [
+            "Access.visible"
+          ]
+        },
+        {
+          "name": "canSee",
+          "links": [
+            "Access.visible"
+          ]
+        },
+        {
+          "name": "restServers",
+          "calls": [
+            "listServers",
+            "canSee"
+          ]
+        },
+        {
+          "name": "mcpServers",
+          "calls": [
+            "canSee",
+            "listServers"
+          ]
+        }
+      ],
+      "expect": []
+    },
+    {
+      "id": "predicate-through-a-wrapper",
+      "note": "The linked decision is pure; the door calls a wrapper that reads state and calls it.",
+      "functions": [
+        {
+          "name": "listServers",
+          "guards": [
+            "Access.visible"
+          ]
+        },
+        {
+          "name": "visible",
+          "links": [
+            "Access.visible"
+          ]
+        },
+        {
+          "name": "canSeeServer",
+          "calls": [
+            "loadConfig",
+            "visible"
+          ]
+        },
+        {
+          "name": "loadConfig"
+        },
+        {
+          "name": "restServers",
+          "calls": [
+            "listServers",
+            "canSeeServer"
+          ]
+        },
+        {
+          "name": "restStatus",
+          "calls": [
+            "listServers",
+            "loadConfig"
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "code": "unguarded",
+          "caller": "restStatus",
+          "source": "listServers",
+          "lean": "Access.visible"
+        }
+      ]
+    },
+    {
+      "id": "one-door-forgets",
+      "note": "The shape of a REST door that enumerates without the shared predicate.",
+      "functions": [
+        {
+          "name": "listServers",
+          "guards": [
+            "Access.visible"
+          ]
+        },
+        {
+          "name": "canSee",
+          "links": [
+            "Access.visible"
+          ]
+        },
+        {
+          "name": "restServers",
+          "calls": [
+            "listServers",
+            "canSee"
+          ]
+        },
+        {
+          "name": "restStatus",
+          "calls": [
+            "listServers"
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "code": "unguarded",
+          "caller": "restStatus",
+          "source": "listServers",
+          "lean": "Access.visible"
+        }
+      ]
+    },
+    {
+      "id": "wrapper-moves-the-check-up",
+      "note": "A wrapper that is itself a guarded source is fine; its callers are checked instead.",
+      "functions": [
+        {
+          "name": "searchIndex",
+          "guards": [
+            "Quarantine.withheld"
+          ]
+        },
+        {
+          "name": "searchHits",
+          "guards": [
+            "Quarantine.withheld"
+          ],
+          "calls": [
+            "searchIndex"
+          ]
+        },
+        {
+          "name": "gate",
+          "links": [
+            "Quarantine.withheld"
+          ]
+        },
+        {
+          "name": "restSearch",
+          "calls": [
+            "searchHits",
+            "gate"
+          ]
+        },
+        {
+          "name": "mcpLexical",
+          "calls": [
+            "searchHits"
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "code": "unguarded",
+          "caller": "mcpLexical",
+          "source": "searchHits",
+          "lean": "Quarantine.withheld"
+        }
+      ]
+    },
+    {
+      "id": "exempt-is-allowed-and-listed",
+      "functions": [
+        {
+          "name": "searchIndex",
+          "guards": [
+            "Quarantine.withheld"
+          ]
+        },
+        {
+          "name": "gate",
+          "links": [
+            "Quarantine.withheld"
+          ]
+        },
+        {
+          "name": "mcpLexical",
+          "exempt": [
+            "Quarantine.withheld"
+          ],
+          "calls": [
+            "searchIndex"
+          ]
+        },
+        {
+          "name": "health",
+          "exempt": [
+            "Quarantine.withheld"
+          ],
+          "calls": [
+            "gate"
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "code": "exempt-unused",
+          "caller": "health",
+          "lean": "Quarantine.withheld"
+        }
+      ]
+    },
+    {
+      "id": "the-predicate-itself-reads-the-source",
+      "functions": [
+        {
+          "name": "listServers",
+          "guards": [
+            "Access.visible"
+          ]
+        },
+        {
+          "name": "canSee",
+          "links": [
+            "Access.visible"
+          ],
+          "calls": [
+            "listServers"
+          ]
+        }
+      ],
+      "expect": []
+    },
+    {
+      "id": "another-rule-does-not-count",
+      "functions": [
+        {
+          "name": "listServers",
+          "guards": [
+            "Access.visible"
+          ]
+        },
+        {
+          "name": "canSee",
+          "links": [
+            "Access.visible"
+          ]
+        },
+        {
+          "name": "redact",
+          "links": [
+            "Secrets.masked"
+          ]
+        },
+        {
+          "name": "restConfig",
+          "calls": [
+            "listServers",
+            "redact"
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "code": "unguarded",
+          "caller": "restConfig",
+          "source": "listServers",
+          "lean": "Access.visible"
+        }
+      ]
+    },
+    {
+      "id": "two-rules-on-one-source",
+      "functions": [
+        {
+          "name": "listServers",
+          "guards": [
+            "Access.visible",
+            "Secrets.masked"
+          ]
+        },
+        {
+          "name": "canSee",
+          "links": [
+            "Access.visible"
+          ]
+        },
+        {
+          "name": "redact",
+          "links": [
+            "Secrets.masked"
+          ]
+        },
+        {
+          "name": "restServers",
+          "calls": [
+            "listServers",
+            "canSee"
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "code": "unguarded",
+          "caller": "restServers",
+          "source": "listServers",
+          "lean": "Secrets.masked"
+        }
+      ]
+    },
+    {
+      "id": "no-predicate",
+      "functions": [
+        {
+          "name": "listServers",
+          "guards": [
+            "Access.visible"
+          ]
+        },
+        {
+          "name": "restServers",
+          "calls": [
+            "listServers"
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "code": "no-predicate",
+          "lean": "Access.visible"
+        },
+        {
+          "code": "unguarded",
+          "caller": "restServers",
+          "source": "listServers",
+          "lean": "Access.visible"
+        }
+      ]
+    },
+    {
+      "id": "a-source-nobody-calls",
+      "functions": [
+        {
+          "name": "listServers",
+          "guards": [
+            "Access.visible"
+          ]
+        },
+        {
+          "name": "canSee",
+          "links": [
+            "Access.visible"
+          ]
+        }
+      ],
+      "expect": []
+    },
+    {
+      "id": "call-cycles-end",
+      "functions": [
+        {
+          "name": "listServers",
+          "guards": [
+            "Access.visible"
+          ]
+        },
+        {
+          "name": "visible",
+          "links": [
+            "Access.visible"
+          ]
+        },
+        {
+          "name": "walkA",
+          "calls": [
+            "walkB"
+          ]
+        },
+        {
+          "name": "walkB",
+          "calls": [
+            "walkA"
+          ]
+        },
+        {
+          "name": "door",
+          "calls": [
+            "listServers",
+            "walkA"
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "code": "unguarded",
+          "caller": "door",
+          "source": "listServers",
+          "lean": "Access.visible"
+        }
+      ]
+    }
+  ]
+}
