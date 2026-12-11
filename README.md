@@ -79,6 +79,15 @@ Purity is checked from the syntax alone, so it matches names. The lists
 cover the usual Foundation entry points. `--allow` silences a code or a
 name, and each message gives the reason in the model's terms.
 
+[`GRID.md`](GRID.md) shows what that means in practice: a stress grid with,
+for each rule, one pure function per way of reaching the effect, each next
+to a clean twin, mirroring tribrach-go's grid. The cases are in
+`Tests/TribrachSyntaxTests/Grid` (not compiled); `GridTests` fails if the
+checker and their markers disagree, and `Scripts/grid-table.py` writes the
+table. Known gaps and false alarms are listed there rather than hidden:
+for example a `typealias` for `Date`, `.now` by inference, methods called
+on a value or through `self`, and a user's own type named `Date`.
+
 
 ## One rule, every path: `tribrach-swift calls`
 
