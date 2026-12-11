@@ -66,18 +66,40 @@ swift run tribrach-swift check [--allow TRS0306,print] Sources
 | TRS0203 | The manifest has no Swift link for this Lean name |
 | TRS0204 | The manifest links this Lean name to another symbol |
 | TRS0205 | The manifest links a symbol that isn't annotated (whole-package check only) |
-| TRS0301 | Clock reads in pure code (`Date()`, `Date.now`, …) |
+| TRS0301 | Clock reads in pure code (`Date()`, `Date.now`, `.now`, `Date.init` as a value, `timeIntervalSinceNow`, …) |
 | TRS0302 | Randomness (`.random`, `UUID()`, …) |
 | TRS0303 | I/O (`print`, `FileManager`, `URLSession`, `UserDefaults`, …) |
-| TRS0304 | Global or static variables |
+| TRS0304 | Global or static variables, and global constants set from an effect |
 | TRS0305 | `async`, `await`, `Task`, Dispatch |
 | TRS0306 | Iterating over `.keys` or `.values` (unordered) |
-| TRS0307 | Calling a function in the scanned files that isn't marked pure |
+| TRS0307 | Calling, or using as a value, a function in the scanned files that isn't marked pure |
 | TRS0308 | A file holding pure functions imports something other than Foundation |
 
 Purity is checked from the syntax alone, so it matches names. The lists
-cover the usual Foundation entry points. `--allow` silences a code or a
-name, and each message gives the reason in the model's terms.
+cover the usual Foundation entry points, through a `Foundation.` or `Swift.`
+qualifier and a file-level `typealias`; a type the user declares inside an
+enclosing type (`Planner.Date`) isn't taken for Foundation's. `--allow`
+silences a code or a name, and each message gives the reason in the model's
+terms. Calls on `self.` resolve to the same type, and a method on another
+value to the one type that declares a method of that name.
+
+Every unmarked function and global `let` in the scanned files gets an
+inferred effect: the first effect its body reaches, directly or through the
+calls that can be followed (`Date (through today)`).
+
+Inside a pure function, calls through a parameter of protocol or function
+type are trusted: the caller chose the value. Every call of that pure
+function is checked instead. A closure literal passed there is read, a named
+function uses its inferred effect, and `T(...)` of a type declared in the
+scanned files is checked through T's methods that answer the protocol's
+requirements:
+
+```
+TRS0301 openViaIface is pure, but is passed WallClock (its currentTime method), which uses Date; the model has no clock: pass the time in as an argument, or pass a pure one
+```
+
+A value whose type isn't known at the call (a parameter or variable) stays
+trusted; its own callers decide it.
 
 [`GRID.md`](GRID.md) shows what that means in practice: a stress grid with,
 for each rule, one pure function per way of reaching the effect, each next
@@ -85,8 +107,7 @@ to a clean twin, mirroring tribrach-go's grid. The cases are in
 `Tests/TribrachSyntaxTests/Grid` (not compiled); `GridTests` fails if the
 checker and their markers disagree, and `Scripts/grid-table.py` writes the
 table. Known gaps and false alarms are listed there rather than hidden:
-for example a `typealias` for `Date`, `.now` by inference, methods called
-on a value or through `self`, and a user's own type named `Date`.
+for example a stored property that holds a function.
 
 
 ## One rule, every path: `tribrach-swift calls`

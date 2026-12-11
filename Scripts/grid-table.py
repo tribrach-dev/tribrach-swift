@@ -38,6 +38,8 @@ def cases(path):
                 current[2] = f"false alarm ({m.group(1)}): {m.group(2)}"
             elif m := re.search(r"// gap: (.*)$", line):
                 current[2] = f"gap: {m.group(1)}"
+            elif m := re.search(r"// trusted: (.*)$", line):
+                current[2] = f"trusted: {m.group(1)}"
     return out
 
 
@@ -50,18 +52,22 @@ def table():
         "reaches an effect one way; the names mirror tribrach-go's `analyzer/GRID.md`.",
         "**caught** means the checker reports it (with the code shown), **gap** means it",
         "should and doesn't yet, **false alarm** means it reports something it shouldn't,",
-        "and **quiet** is a clean twin it must not flag. `GridTests` fails if any marker",
+        "**trusted** is not reported there by design (checked somewhere else), and",
+        "**quiet** is a clean twin it must not flag. `GridTests` fails if any marker",
         "is wrong, so a fixed gap has to be flipped to caught here.",
         "",
         "Swift purity is checked by syntax (names), not types, so gaps and false alarms",
         "are expected where a name hides or imitates a Foundation entry point.",
+        "Inside a pure function, calls through a protocol-typed or closure-typed",
+        "parameter are trusted; every call of that function is checked instead, and a",
+        "value whose type or function is known there must be pure.",
     ]
     for rule, files in ROWS:
         rows = [c for f in files for c in cases(GRID / f)]
         count = lambda p: sum(r[2].startswith(p) for r in rows)
         lines += ["", f"## {rule}", "",
                   f"{count('caught')} caught, {count('gap')} gaps, {count('false alarm')} false alarms, "
-                  f"{count('quiet')} clean twins quiet.", "",
+                  f"{count('trusted')} trusted by design, {count('quiet')} clean twins quiet.", "",
                   "| Column | Case | Result |", "|---|---|---|"]
         lines += [f"| {c} | `{n}` | {r} |" for c, n, r in rows]
     return "\n".join(lines) + "\n"
