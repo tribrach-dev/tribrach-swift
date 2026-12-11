@@ -54,6 +54,6 @@ let package = Package(
             exclude: ["CORE_REV"],
             resources: [.copy("core")]
         ),
-        .testTarget(name: "TribrachSyntaxTests", dependencies: ["TribrachSyntax", "TribrachCore"]),
+        .testTarget(name: "TribrachSyntaxTests", dependencies: ["TribrachSyntax", "TribrachCore"], exclude: ["Grid"]),
     ]
 )

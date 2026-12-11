@@ -53,6 +53,8 @@ jobs:
         run: |
           Scripts/embed-patterns.sh
           git diff --exit-code -- Sources/TribrachWire/PatternsData.swift || { echo "TRS0403 PatternsData.swift is out of date with Tests/TribrachCoreTests/core/patterns.json; fix: Scripts/embed-patterns.sh"; exit 1; }
+      - name: GRID.md matches the grid's markers
+        run: python3 Scripts/grid-table.py --check
       - name: Build and test
         run: |
           swift build
