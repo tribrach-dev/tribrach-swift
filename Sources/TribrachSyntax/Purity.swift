@@ -11,23 +11,51 @@ public let purityReasons: [String: String] = [
     "TRS0307": "everything a linked function calls must be pure too: mark it //tribrach:pure or move the call out",
 ]
 
-/// Checks one pure function's body. Swift purity is checked by syntax, so
-/// it matches names: the lists below are the common Foundation entry points,
+/// Checks one body for effects. Swift purity is checked by syntax, so it
+/// matches names: the lists below are the common Foundation entry points,
 /// and `--allow` silences a code or a name.
+///
+/// In `.check` mode (a pure function's body) a call to an unmarked function
+/// of the scanned files is TRS0307. In `.infer` mode (any other body) it
+/// isn't an effect by itself: the callee's own inferred effect is, reported
+/// as "X (through callee)".
+///
+/// Calls through protocol-typed or closure-typed values are trusted here;
+/// `CallSiteChecker` checks what is passed to a pure function instead.
 final class PurityChecker: SyntaxVisitor {
+    enum Mode { case check, infer }
+
     let subject: String
-    let typePath: String
-    let declarations: Declarations
+    let resolver: Resolver
     let allow: Set<String>
+    let mode: Mode
+    /// The inferred effect of an unmarked function key, and of a global
+    /// `let` (by name).
+    let effectOf: (String) -> Effect?
+    let globalLetEffect: (String) -> Effect?
     var findings: [(AbsolutePosition, String, String)] = []
+    var effects: [Effect] = []
     private var seen = Set<String>()
 
-    init(subject: String, typePath: String, declarations: Declarations, allow: Set<String>, viewMode: SyntaxTreeViewMode) {
+    var declarations: Declarations { resolver.declarations }
+    var typePath: String { resolver.typePath }
+
+    init(subject: String, resolver: Resolver, allow: Set<String>, mode: Mode = .check,
+         effectOf: @escaping (String) -> Effect?, globalLetEffect: @escaping (String) -> Effect?) {
         self.subject = subject
-        self.typePath = typePath
-        self.declarations = declarations
+        self.resolver = resolver
         self.allow = allow
-        super.init(viewMode: viewMode)
+        self.mode = mode
+        self.effectOf = effectOf
+        self.globalLetEffect = globalLetEffect
+        super.init(viewMode: .sourceAccurate)
+    }
+
+    /// A checker that reads the effects already inferred in `declarations`.
+    convenience init(subject: String, resolver: Resolver, allow: Set<String>, mode: Mode = .check) {
+        let d = resolver.declarations
+        self.init(subject: subject, resolver: resolver, allow: allow, mode: mode,
+                  effectOf: { d.effects[$0] }, globalLetEffect: { d.globalLets[$0] })
     }
 
     static let callNames: [String: String] = [
@@ -50,58 +78,109 @@ final class PurityChecker: SyntaxVisitor {
         "MainActor.run": "TRS0305",
     ]
 
+    /// Members that read the clock whatever they're called on.
+    static let anyBaseMembers: [String: String] = [
+        "timeIntervalSinceNow": "TRS0301",
+    ]
+
     func flag(_ pos: AbsolutePosition, _ code: String, _ what: String) {
         if allow.contains(code) || allow.contains(what) || seen.contains(code + what) { return }
         seen.insert(code + what)
+        effects.append(Effect(code: code, what: what))
         findings.append((pos, code, "\(subject) uses \(what); \(purityReasons[code] ?? "")"))
+    }
+
+    /// A use (call or reference) of a function declared in the scanned files.
+    func use(_ key: String, at pos: AbsolutePosition) {
+        if declarations.pureFunctions.contains(key) { return }
+        switch mode {
+        case .check:
+            flag(pos, "TRS0307", key)
+        case .infer:
+            if let e = effectOf(key) { flag(pos, e.code, "\(e.what) (through \(key))") }
+        }
+    }
+
+    /// A name from `callNames`, through a typealias, unless the user declares
+    /// a type of that name in an enclosing type.
+    func listed(_ name: String) -> (code: String, what: String)? {
+        if resolver.shadowed(name) { return nil }
+        let target = resolver.resolveType(name)
+        guard let code = Self.callNames[target] else { return nil }
+        return (code, target == name ? name : "\(target) (as \(name))")
     }
 
     override func visit(_ node: FunctionCallExprSyntax) -> SyntaxVisitorContinueKind {
         let pos = node.positionAfterSkippingLeadingTrivia
         if let ref = node.calledExpression.as(DeclReferenceExprSyntax.self) {
             let name = ref.baseName.text
-            if let code = Self.callNames[name] {
-                flag(pos, code, name)
-            } else {
-                let member = typePath.isEmpty ? name : "\(typePath).\(name)"
-                for key in [member, name] where declarations.functions.contains(key) {
-                    if !declarations.pureFunctions.contains(key) { flag(pos, "TRS0307", key) }
-                    break
-                }
+            if resolver.locals.contains(name) { return .visitChildren }
+            if let (code, what) = listed(name) {
+                flag(pos, code, what)
+            } else if let key = resolver.resolveFree(name) {
+                use(key, at: pos)
             }
         } else if let m = node.calledExpression.as(MemberAccessExprSyntax.self) {
             let name = m.declName.baseName.text
             if name == "random" || name == "randomElement" || name == "shuffled" || name == "shuffle" {
                 flag(pos, "TRS0302", ".\(name)()")
-            } else if let base = m.base?.trimmedDescription {
-                let key = "\(base).\(name)"
-                if declarations.functions.contains(key) && !declarations.pureFunctions.contains(key) {
-                    flag(pos, "TRS0307", key)
-                }
+            } else if let key = resolver.resolveMember(m.base, name, value: true) {
+                use(key, at: pos)
             }
         }
         return .visitChildren
     }
 
     override func visit(_ node: MemberAccessExprSyntax) -> SyntaxVisitorContinueKind {
-        guard let base = node.base?.trimmedDescription else { return .visitChildren }
-        let key = "\(base).\(node.declName.baseName.text)"
+        let name = node.declName.baseName.text
         let pos = node.positionAfterSkippingLeadingTrivia
-        if let code = Self.memberNames[key] {
-            flag(pos, code, key)
+        guard let base = node.base else {
+            // `.now` with the type left to inference.
+            if name == "now" { flag(pos, "TRS0301", ".now") }
+            return .visitChildren
+        }
+        if let code = Self.anyBaseMembers[name] {
+            flag(pos, code, name)
+            return .visitChildren
+        }
+        let rawBase = base.trimmedDescription
+        if Resolver.qualifiers.contains(rawBase) {
+            // `Foundation.Date()`: the qualifier doesn't change what's called.
+            if Resolver.inCallPosition(node), let (code, what) = listed(name) { flag(pos, code, "\(rawBase).\(what)") }
+            return .visitChildren
+        }
+        let baseType = resolver.resolveType(rawBase)
+        let key = "\(baseType).\(name)"
+        if let code = Self.memberNames[key], !resolver.shadowed(Resolver.stripQualifier(rawBase)) {
+            flag(pos, code, key == "\(rawBase).\(name)" ? key : "\(key) (as \(rawBase).\(name))")
+        } else if name == "init", let (code, what) = listed(Resolver.stripQualifier(rawBase)) {
+            // `Date.init`, called or passed as a value.
+            flag(pos, code, "\(what).init")
         } else if declarations.staticVars.contains(key) {
             flag(pos, "TRS0304", "the static variable \(key)")
+        } else if !Resolver.inCallPosition(node), let fn = resolver.resolveMember(base, name, value: false) {
+            // `Type.method` or `self.method` used as a function value.
+            use(fn, at: pos)
         }
         return .visitChildren
     }
 
     override func visit(_ node: DeclReferenceExprSyntax) -> SyntaxVisitorContinueKind {
+        if Resolver.isMemberName(node) { return .visitChildren }
         let name = node.baseName.text
+        if resolver.locals.contains(name) { return .visitChildren }
+        let pos = node.positionAfterSkippingLeadingTrivia
         if declarations.globalVars.contains(name) {
-            flag(node.positionAfterSkippingLeadingTrivia, "TRS0304", "the global variable \(name)")
+            flag(pos, "TRS0304", "the global variable \(name)")
+        } else if let e = globalLetEffect(name) {
+            flag(pos, "TRS0304", "the global constant \(name), set once from \(e.what)")
         }
         if !typePath.isEmpty && declarations.staticVars.contains("\(typePath).\(name)") {
-            flag(node.positionAfterSkippingLeadingTrivia, "TRS0304", "the static variable \(typePath).\(name)")
+            flag(pos, "TRS0304", "the static variable \(typePath).\(name)")
+        }
+        if !Resolver.inCallPosition(node), let key = resolver.resolveFree(name) {
+            // A function of the scanned files used as a value.
+            use(key, at: pos)
         }
         return .visitChildren
     }

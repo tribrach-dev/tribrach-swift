@@ -147,4 +147,26 @@ final class ScannerTests: XCTestCase {
         XCTAssertEqual(try Check.stamp(files: [file], manifestPath: manifestPath, dryRun: true).count, 0)
         XCTAssertEqual(try Check.run(files: [file], manifestPath: manifestPath, allow: [], missing: false).map(\.code), [])
     }
+
+    func testCallSitesOfPureFunctions() {
+        let s = scan("""
+        import Foundation
+
+        //tribrach:pure
+        func before(_ now: () -> Date, _ t: Date) -> Bool { now() < t }
+
+        func today() -> Date { Date() }
+        func logged() -> Date { stamp() }
+        func stamp() -> Date { print("x"); return .distantPast }
+
+        func viaClosure(_ t: Date) -> Bool { before({ Date() }, t) }
+        func viaGiven(_ t: Date) -> Bool { before({ t }, t) }
+        func viaHelper(_ t: Date) -> Bool { before(today, t) }
+        func viaTransitive(_ t: Date) -> Bool { before(logged, t) }
+        func viaParameter(_ t: Date, _ f: () -> Date) -> Bool { before(f, t) }
+        """)
+        XCTAssertEqual(codes(s), ["TRS0301", "TRS0301", "TRS0303"])
+        XCTAssertTrue(s.diagnostics[0].message.contains("before is pure, but is passed a closure, which uses Date"), s.diagnostics[0].message)
+        XCTAssertTrue(s.diagnostics[2].message.contains("passed logged, which uses print (through stamp)"), s.diagnostics[2].message)
+    }
 }

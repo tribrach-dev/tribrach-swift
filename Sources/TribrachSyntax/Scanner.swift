@@ -49,6 +49,22 @@ public struct Declarations: Sendable {
     public var functions: Set<String> = []
     /// Function keys marked //tribrach:pure or //tribrach:link.
     public var pureFunctions: Set<String> = []
+    /// Declared types by full path (`Booking`, `Planner.Date`).
+    public var types: Set<String> = []
+    /// Protocols and the names of their method requirements.
+    public var protocols: [String: [String]] = [:]
+    /// Every protocol requirement name: a call through one is trusted.
+    public var requirementNames: Set<String> = []
+    /// File-level `typealias Name = Target`.
+    public var aliases: [String: String] = [:]
+    /// Method name -> the `Type.name` keys that declare it.
+    public var methodsByName: [String: Set<String>] = [:]
+    /// Pure functions' parameters, for the call-site check.
+    public var pureSignatures: [String: [PureParam]] = [:]
+    /// The inferred effect of each unmarked function that reaches one.
+    public var effects: [String: Effect] = [:]
+    /// Global `let`s whose initializer reaches an effect.
+    public var globalLets: [String: Effect] = [:]
 
     public init() {}
 }
@@ -68,6 +84,8 @@ public enum Scanner {
     /// globals and pure helpers in other files.
     public static func declarations(_ files: [(path: String, source: String)]) -> Declarations {
         var d = Declarations()
+        var bodies: [String: [Inference.Body]] = [:]
+        var lets: [String: ExprSyntax] = [:]
         for f in files {
             let tree = Parser.parse(source: f.source)
             let v = DeclarationCollector(viewMode: .sourceAccurate)
@@ -76,6 +94,22 @@ public enum Scanner {
             d.staticVars.formUnion(v.statics)
             d.functions.formUnion(v.functions)
             d.pureFunctions.formUnion(v.pure)
+            d.types.formUnion(v.types)
+            d.protocols.merge(v.protocols) { $0 + $1 }
+            d.aliases.merge(v.aliases) { a, _ in a }
+            d.methodsByName.merge(v.methodsByName) { $0.union($1) }
+            d.pureSignatures.merge(v.pureSignatures) { a, _ in a }
+            bodies.merge(v.bodies) { $0 + $1 }
+            lets.merge(v.lets) { a, _ in a }
+        }
+        d.requirementNames = Set(d.protocols.values.joined())
+        // Effects: every unmarked function and global let, transitively.
+        let inference = Inference(declarations: d, bodies: bodies, lets: lets)
+        for key in bodies.keys.sorted() {
+            if let e = inference.effect(of: key) { d.effects[key] = e }
+        }
+        for name in lets.keys.sorted() {
+            if let e = inference.effect(ofLet: name) { d.globalLets[name] = e }
         }
         return d
     }
@@ -135,9 +169,11 @@ public enum Scanner {
             result.functions.append(linked)
             if linked.pure {
                 let subject = linked.lean.map { "\(fn.name.text) (linked to \($0))" } ?? fn.name.text
+                let locals = Resolver.locals(parameters: fn.signature.parameterClause.parameters, body: fn.body)
                 let purity = PurityChecker(
-                    subject: subject, typePath: typePath, declarations: declarations, allow: allow,
-                    viewMode: .sourceAccurate)
+                    subject: subject,
+                    resolver: Resolver(declarations: declarations, typePath: typePath, locals: locals),
+                    allow: allow)
                 if fn.signature.effectSpecifiers?.asyncSpecifier != nil {
                     purity.flag(namePos, "TRS0305", "async")
                 }
@@ -145,6 +181,12 @@ public enum Scanner {
                 for f in purity.findings { diag(f.0, .error, f.1, f.2) }
             }
         }
+
+        // What every call of a pure function passes for its closure and
+        // protocol parameters.
+        let callSites = CallSiteChecker(declarations: declarations, allow: allow)
+        callSites.walk(tree)
+        for f in callSites.findings { diag(f.0, .error, f.1, f.2) }
 
         // Directive problems anywhere, and valid directives outside a
         // function's leading comments.
@@ -225,16 +267,65 @@ final class DeclarationCollector: SyntaxVisitor {
     var statics: Set<String> = []
     var functions: Set<String> = []
     var pure: Set<String> = []
+    var types: Set<String> = []
+    var protocols: [String: [String]] = [:]
+    var aliases: [String: String] = [:]
+    var methodsByName: [String: Set<String>] = [:]
+    var pureSignatures: [String: [PureParam]] = [:]
+    var bodies: [String: [Inference.Body]] = [:]
+    var lets: [String: ExprSyntax] = [:]
 
     override func visit(_ node: VariableDeclSyntax) -> SyntaxVisitorContinueKind {
-        guard node.bindingSpecifier.tokenKind == .keyword(.var) else { return .skipChildren }
         let names = node.bindings.compactMap { $0.pattern.as(IdentifierPatternSyntax.self)?.identifier.text }
         let isStatic = node.modifiers.contains { $0.name.tokenKind == .keyword(.static) || $0.name.tokenKind == .keyword(.class) }
         let typePath = Scanner.typePath(of: node)
+        let global = typePath.isEmpty && !isInsideFunctionOrClosure(node)
+        guard node.bindingSpecifier.tokenKind == .keyword(.var) else {
+            // A global `let` is set once, lazily: keep its initializer so
+            // its effect can be inferred.
+            if global && !isStatic {
+                for b in node.bindings {
+                    if let name = b.pattern.as(IdentifierPatternSyntax.self)?.identifier.text,
+                       let value = b.initializer?.value {
+                        lets[name] = value
+                    }
+                }
+            }
+            return .skipChildren
+        }
         if isStatic && !typePath.isEmpty {
             statics.formUnion(names.map { "\(typePath).\($0)" })
-        } else if typePath.isEmpty && !isInsideFunctionOrClosure(node) {
+        } else if global {
             globals.formUnion(names)
+        }
+        return .skipChildren
+    }
+
+    override func visit(_ node: StructDeclSyntax) -> SyntaxVisitorContinueKind { addType(node.name.text, node) }
+    override func visit(_ node: ClassDeclSyntax) -> SyntaxVisitorContinueKind { addType(node.name.text, node) }
+    override func visit(_ node: EnumDeclSyntax) -> SyntaxVisitorContinueKind { addType(node.name.text, node) }
+    override func visit(_ node: ActorDeclSyntax) -> SyntaxVisitorContinueKind { addType(node.name.text, node) }
+
+    func addType(_ name: String, _ node: some SyntaxProtocol) -> SyntaxVisitorContinueKind {
+        let outer = Scanner.typePath(of: node)
+        types.insert(outer.isEmpty ? name : "\(outer).\(name)")
+        return .visitChildren
+    }
+
+    override func visit(_ node: ProtocolDeclSyntax) -> SyntaxVisitorContinueKind {
+        // Requirements aren't functions: a call through one is trusted, and
+        // a local closure of the same name isn't taken for one.
+        var reqs: [String] = []
+        for m in node.memberBlock.members {
+            if let f = m.decl.as(FunctionDeclSyntax.self) { reqs.append(f.name.text) }
+        }
+        protocols[node.name.text, default: []] += reqs
+        return .skipChildren
+    }
+
+    override func visit(_ node: TypeAliasDeclSyntax) -> SyntaxVisitorContinueKind {
+        if Scanner.typePath(of: node).isEmpty && !isInsideFunctionOrClosure(node) {
+            aliases[node.name.text] = node.initializer.value.trimmedDescription
         }
         return .skipChildren
     }
@@ -243,11 +334,39 @@ final class DeclarationCollector: SyntaxVisitor {
         let typePath = Scanner.typePath(of: node)
         let key = typePath.isEmpty ? node.name.text : "\(typePath).\(node.name.text)"
         functions.insert(key)
+        if !typePath.isEmpty { methodsByName[node.name.text, default: []].insert(key) }
+        let params = node.signature.parameterClause.parameters
+        if let body = node.body {
+            bodies[key, default: []].append(Inference.Body(
+                typePath: typePath, node: Syntax(body), locals: Resolver.locals(parameters: params, body: body)))
+        }
         let ds = Scanner.directives(in: node.leadingTrivia, startingAt: 0)
         if ds.contains(where: { if case .pure = $0.directive { return true }; if case .link = $0.directive { return true }; return false }) {
             pure.insert(key)
+            pureSignatures[key] = params.map { p in
+                let label = p.firstName.text == "_" ? nil : p.firstName.text
+                let (closure, name) = Self.classify(p.type)
+                return PureParam(label: label, closure: closure, typeName: name)
+            }
         }
         return .visitChildren
+    }
+
+    /// Whether a parameter type is a function type, and the name it uses
+    /// otherwise (`P`, `any P`, `some P`).
+    static func classify(_ type: TypeSyntax) -> (Bool, String?) {
+        var t = type
+        while true {
+            if let a = t.as(AttributedTypeSyntax.self) { t = a.baseType; continue }
+            if let s = t.as(SomeOrAnyTypeSyntax.self) { t = s.constraint; continue }
+            if let tuple = t.as(TupleTypeSyntax.self), tuple.elements.count == 1, let only = tuple.elements.first {
+                t = only.type; continue
+            }
+            break
+        }
+        if t.is(FunctionTypeSyntax.self) { return (true, nil) }
+        if let id = t.as(IdentifierTypeSyntax.self) { return (false, id.name.text) }
+        return (false, nil)
     }
 
     private func isInsideFunctionOrClosure(_ node: some SyntaxProtocol) -> Bool {
