@@ -1,6 +1,6 @@
 import SwiftSyntax
 
-/// TRS0309 (prototype): an actor method that reads a stored property,
+/// TRS0309 (a warning): an actor method that reads a stored property,
 /// awaits, then writes it, with no check of it after the await. The actor
 /// runs other calls during the await, so the write may act on a value that
 /// has changed. No data race is involved, so the compiler accepts it.

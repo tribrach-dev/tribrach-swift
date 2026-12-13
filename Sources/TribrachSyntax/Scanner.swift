@@ -188,7 +188,7 @@ public enum Scanner {
         callSites.walk(tree)
         for f in callSites.findings { diag(f.0, .error, f.1, f.2) }
 
-        // Actor methods that check, await, then act (a prototype rule).
+        // Actor methods that check, await, then act (a warning).
         if !allow.contains("TRS0309") {
             let actors = ActorCheck(viewMode: .sourceAccurate)
             actors.walk(tree)

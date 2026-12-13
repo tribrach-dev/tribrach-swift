@@ -1,4 +1,4 @@
-// The actor row of the stress grid (TRS0309, a prototype rule): an actor
+// The actor row of the stress grid (TRS0309, a warning): an actor
 // method that reads its state, awaits, then writes that state without
 // checking it again. Other calls run during the await, so the write can
 // act on a value that has changed. There is no data race, so the compiler

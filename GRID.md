@@ -148,7 +148,7 @@ value whose type or function is known there must be pure.
 | describing a dictionary | `show` | gap: a dictionary's description follows hash order |
 | iterating a set | `anyTag` | gap: a Set has no order either |
 
-## TRS0309 check, await, act (prototype)
+## TRS0309 check, await, act
 
 5 caught, 5 gaps, 1 false alarms, 0 trusted by design, 4 clean twins quiet.
 

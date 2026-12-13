@@ -17,7 +17,7 @@ ROWS = [
     ("TRS0304 shared state", ["state.swift"]),
     ("TRS0305 concurrency", ["concurrency.swift"]),
     ("TRS0306 dictionary and set order", ["order.swift"]),
-    ("TRS0309 check, await, act (prototype)", ["actor.swift"]),
+    ("TRS0309 check, await, act", ["actor.swift"]),
     ("TRS0501 one rule, every path", ["guard.swift"]),
 ]
 
