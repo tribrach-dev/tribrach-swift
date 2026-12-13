@@ -74,6 +74,7 @@ swift run tribrach-swift check [--allow TRS0306,print] Sources
 | TRS0306 | Iterating over `.keys` or `.values` (unordered) |
 | TRS0307 | Calling, or using as a value, a function in the scanned files that isn't marked pure |
 | TRS0308 | A file holding pure functions imports something other than Foundation |
+| TRS0309 | (A warning) An actor method reads a stored property, awaits, then writes it without checking it again |
 
 Purity is checked from the syntax alone, so it matches names. The lists
 cover the usual Foundation entry points, through a `Foundation.` or `Swift.`

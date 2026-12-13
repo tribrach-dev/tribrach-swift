@@ -188,6 +188,13 @@ public enum Scanner {
         callSites.walk(tree)
         for f in callSites.findings { diag(f.0, .error, f.1, f.2) }
 
+        // Actor methods that check, await, then act (a warning).
+        if !allow.contains("TRS0309") {
+            let actors = ActorCheck(viewMode: .sourceAccurate)
+            actors.walk(tree)
+            for f in actors.findings { diag(f.0, .warning, "TRS0309", f.1) }
+        }
+
         // Directive problems anywhere, and valid directives outside a
         // function's leading comments.
         for token in tree.tokens(viewMode: .sourceAccurate) {

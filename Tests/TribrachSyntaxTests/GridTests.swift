@@ -14,6 +14,7 @@ final class GridTests: XCTestCase {
     func testStateRow() throws { try checkRow(["state.swift"]) }
     func testConcurrencyRow() throws { try checkRow(["concurrency.swift"]) }
     func testOrderRow() throws { try checkRow(["order.swift"]) }
+    func testActorRow() throws { try checkRow(["actor.swift"]) }
     func testGuardRow() throws { try checkRow(["guard.swift"], everyPath: true) }
 
     /// `calls --check` findings as the CLI codes them, at the caller's line.
